@@ -23,6 +23,8 @@ category = "dark"
 # The wallpaper the theme shows. The package installs it from
 # src/usr/share/backgrounds/argvus/; replace the placeholder with your own image.
 wallpaper = "/usr/share/backgrounds/argvus/abstract/dark/skeleton-abstract-dark.jxl"
+# Optional alternatives. Keep the default in wallpaper.
+wallpapers = []
 
 [name_i18n]
 en-US = "Skeleton"

@@ -77,12 +77,24 @@ for manifest in manifests:
       problems.append(f"overrides.{name}: {target} is missing")
   # The wallpaper ships with the package: under /usr/share/backgrounds/argvus
   # (src/usr/share/backgrounds/argvus here), or beside the manifest.
-  wallpaper = data.get("wallpaper", "")
-  if wallpaper.startswith("/"):
-    if not pathlib.Path("src" + wallpaper).is_file():
-      problems.append(f"wallpaper {wallpaper} is not shipped under src/")
-  elif wallpaper and not (manifest.parent / wallpaper).is_file():
-    problems.append(f"wallpaper {wallpaper} is missing beside the manifest")
+  wallpapers = data.get("wallpapers", [])
+  if not isinstance(wallpapers, list):
+    problems.append("wallpapers must be an array")
+    wallpapers = []
+  images = [(f"wallpapers[{index}]", image) for index, image in enumerate(wallpapers)]
+  if "wallpaper" in data:
+    images.insert(0, ("wallpaper", data["wallpaper"]))
+  for key, image in images:
+    if not isinstance(image, str) or not image:
+      problems.append(f"{key} must be a non-empty path")
+      continue
+    path = pathlib.Path(image)
+    if ".." in path.parts:
+      problems.append(f"{key} {image} must not traverse parent directories")
+      continue
+    source = pathlib.Path("src" + image) if path.is_absolute() else manifest.parent / path
+    if not source.is_file():
+      problems.append(f"{key} {image} is not shipped with the theme")
   for problem in problems:
     print(f"{manifest}: {problem}", file=sys.stderr)
   failed = failed or bool(problems)

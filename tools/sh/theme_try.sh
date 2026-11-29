@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tries the theme of this repository on the running ARGVUS desktop without
 # building a package: it is installed as a theme of the user, under
-# ${XDG_DATA_HOME:-~/.local/share}/argvus/themes/<id>/, with its wallpaper.
+# ${XDG_DATA_HOME:-~/.local/share}/argvus/themes/<id>/, with its wallpapers.
 #
 # Usage: tools/sh/theme_try.sh install|remove
 #   make try     installs it (again after every edit) and checks it
@@ -10,7 +10,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-PACKAGED_WALLPAPERS="/usr/share/backgrounds/argvus/"
 
 die() {
 	printf 'error: %s\n' "$1" >&2
@@ -25,9 +24,72 @@ theme_dir() {
 	printf '%s\n' "${dirs[0]%/}"
 }
 
-# The value of a top-level `key = "value"` line of the manifest.
-manifest_value() {
-	sed -n -e '/^\[/q' -e "s/^$2[[:space:]]*=[[:space:]]*\"\\(.*\\)\"[[:space:]]*\$/\\1/p" "$1" | head -n 1
+# Copy packaged images beside the user theme and rewrite the copied manifest.
+install_wallpapers() {
+	python3 -I - "$ROOT_DIR/src" "$1" <<'PYTHON'
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+import tomllib
+
+source_root = Path(sys.argv[1])
+target = Path(sys.argv[2])
+manifest = target / "theme.toml"
+original = manifest.read_text(encoding="utf-8")
+data = tomllib.loads(original)
+wallpaper_root = Path("/usr/share/backgrounds/argvus")
+
+
+def local_wallpaper(value):
+    path = Path(value)
+    if not path.is_relative_to(wallpaper_root):
+        return value
+    if ".." in path.parts:
+        raise SystemExit(f"invalid packaged wallpaper path: {value}")
+    relative = Path("wallpapers/packaged") / path.relative_to(wallpaper_root)
+    output = target / relative
+    output.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source_root / path.relative_to("/"), output)
+    return relative.as_posix()
+
+
+replacement = {}
+if "wallpaper" in data:
+    replacement["wallpaper"] = local_wallpaper(data["wallpaper"])
+if "wallpapers" in data:
+    replacement["wallpapers"] = [local_wallpaper(path) for path in data["wallpapers"]]
+expected = replacement.copy()
+replacement = {key: value for key, value in replacement.items() if value != data[key]}
+
+# Replace complete TOML assignments, including multiline arrays and comments.
+lines = original.splitlines(keepends=True)
+index = 0
+while index < len(lines) and replacement:
+    match = re.match(r"^[ \t]*(wallpapers?)[ \t]*=", lines[index])
+    if not match or match[1] not in replacement:
+        index += 1
+        continue
+    key = match[1]
+    for end in range(index + 1, len(lines) + 1):
+        try:
+            parsed = tomllib.loads("".join(lines[index:end]))
+        except tomllib.TOMLDecodeError:
+            continue
+        if parsed.get(key) == data[key]:
+            value = json.dumps(replacement.pop(key), ensure_ascii=False)
+            lines[index:end] = [f"{key} = {value}\n"]
+            break
+    index += 1
+if replacement:
+    raise SystemExit("expected top-level wallpaper and wallpapers assignments")
+updated = "".join(lines)
+rendered = tomllib.loads(updated)
+if any(rendered.get(key) != value for key, value in expected.items()):
+    raise SystemExit("could not update the wallpaper paths")
+manifest.write_text(updated, encoding="utf-8")
+PYTHON
 }
 
 source_dir="$(theme_dir)"
@@ -37,6 +99,7 @@ target="$data_home/argvus/themes/$id"
 
 case "${1:-}" in
 install)
+	command -v python3 >/dev/null 2>&1 || die "python3 is required to install a test theme"
 	if [[ -f "/usr/share/argvus/themes/$id/theme.toml" ]]; then
 		printf 'warning: an installed package already ships the theme "%s"; it wins over\n' "$id" >&2
 		printf '         this copy until you remove it or choose another ID.\n' >&2
@@ -44,14 +107,7 @@ install)
 	rm -rf -- "$target"
 	mkdir -p -- "$target"
 	cp -a -- "$source_dir/." "$target/"
-	# The package installs the wallpaper under /usr/share/backgrounds; the user
-	# copy keeps it beside the manifest instead.
-	wallpaper="$(manifest_value "$target/theme.toml" wallpaper)"
-	if [[ "$wallpaper" == "$PACKAGED_WALLPAPERS"* && -f "$ROOT_DIR/src$wallpaper" ]]; then
-		name="wallpaper.${wallpaper##*.}"
-		cp -- "$ROOT_DIR/src$wallpaper" "$target/$name"
-		sed -i "s|^wallpaper[[:space:]]*=.*|wallpaper = \"$name\"|" "$target/theme.toml"
-	fi
+	install_wallpapers "$target"
 	printf 'Installed the theme "%s" in %s\n' "$id" "$target"
 	if command -v argvus >/dev/null 2>&1; then
 		argvus theme check "$target"

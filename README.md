@@ -174,6 +174,7 @@ installed path:
 
 ```toml
 wallpaper = "/usr/share/backgrounds/argvus/abstract/dark/ocean-night-abstract-dark.jxl"
+wallpapers = []
 ```
 
 To replace it, put your image there (keep the name, or change the
@@ -185,7 +186,12 @@ cjxl -q 90 ~/Pictures/ocean.png \
   src/usr/share/backgrounds/argvus/abstract/dark/ocean-night-abstract-dark.jxl
 ```
 
-The image must be yours or licensed for redistribution.
+List optional alternatives in `wallpapers`. Entries may use installed paths
+under `/usr/share/backgrounds/argvus/` or paths relative to the theme directory.
+`make validate` checks that each declared image ships with the theme.
+`make try` uses Python 3.11+ to copy and rewrite packaged wallpaper paths into
+the local test installation. The default remains the image in `wallpaper`.
+Each image must be yours or licensed for redistribution.
 
 ## 5. Check the theme
 
