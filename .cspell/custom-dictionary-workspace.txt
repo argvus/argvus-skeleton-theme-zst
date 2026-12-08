@@ -66,3 +66,9 @@ webp
 xdg
 yazi
 zst
+archlinux
+NOPASSWD
+srcinfo
+mapfile
+orbitbits
+ORBITBITS
